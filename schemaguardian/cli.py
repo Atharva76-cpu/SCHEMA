@@ -1,6 +1,7 @@
 """CLI Release Gate entrypoint for SchemaGuardian."""
 
 import argparse
+import json
 from datetime import datetime, timezone
 import os
 import sys
@@ -35,6 +36,30 @@ def parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Output format: 'text' for human-readable terminal summary, 'json' for CI/automation (default: text)",
     )
     audit_parser.add_argument(
+        "--now",
+        help="Injected ISO 8601 UTC timestamp for reproducible evaluation (e.g. 2026-11-23T12:00:00Z)",
+        default=None,
+    )
+
+    baseline_parser = subparsers.add_parser(
+        "baseline",
+        help="Generate baseline fingerprint report from schema audit",
+    )
+    baseline_parser.add_argument(
+        "schema_path",
+        help="Path to SQL DDL schema file (.sql)",
+    )
+    baseline_parser.add_argument(
+        "--policy",
+        help="Path to schemaguardian.yaml policy file (default: built-in defaults with fail_on: high)",
+        default=None,
+    )
+    baseline_parser.add_argument(
+        "--output",
+        required=True,
+        help="Path to output baseline JSON file",
+    )
+    baseline_parser.add_argument(
         "--now",
         help="Injected ISO 8601 UTC timestamp for reproducible evaluation (e.g. 2026-11-23T12:00:00Z)",
         default=None,
@@ -210,6 +235,55 @@ def main(argv: Optional[List[str]] = None) -> int:
         engine = AuditEngine(config=config)
         findings, failed_rule_ids = engine.run(schema)
         is_incomplete = len(failed_rule_ids) > 0
+
+        # Handle baseline subcommand
+        if args.subcommand == "baseline":
+            if is_incomplete:
+                for rid in sorted(failed_rule_ids):
+                    sys.stderr.write(f"audit incomplete: rule {rid} failed\n")
+                return 2
+            else:
+                # Write baseline JSON file
+                fingerprints = sorted([f.fingerprint for f in findings])
+
+                # Build reproducibility block using the now_utc already validated earlier
+                from reports.formatter import compute_content_sha256, ENGINE_VERSION, RULESET_VERSION
+
+                policy_sha256_val = None
+                if args.policy:
+                    if raw_policy_content is not None:
+                        policy_sha256_val = compute_content_sha256(raw_policy_content)
+                    elif config.policy_sha256 is not None:
+                        policy_sha256_val = config.policy_sha256
+                else:
+                    policy_sha256_val = config.policy_sha256
+
+                reproducibility_block = {
+                    "engine_version": ENGINE_VERSION,
+                    "ruleset_version": RULESET_VERSION,
+                    "dialect": schema.dialect,
+                    "input_sha256": compute_content_sha256(sql_text),
+                    "policy_sha256": policy_sha256_val if policy_sha256_val is not None else compute_content_sha256(raw_policy_content),
+                    "is_default_policy": config.is_default_policy,
+                    "timestamp_utc": now_utc,
+                    "signing_status": "unsigned (cryptographic signing planned for future release)",
+                }
+
+                baseline_report = {
+                    "baseline_version": "1",
+                    "fingerprints": fingerprints,
+                    "reproducibility_block": reproducibility_block,
+                }
+
+                # Ensure output directory exists
+                output_dir = os.path.dirname(args.output)
+                if output_dir and not os.path.exists(output_dir):
+                    os.makedirs(output_dir, exist_ok=True)
+
+                with open(args.output, "w", encoding="utf-8") as f:
+                    json.dump(baseline_report, f, indent=2)
+
+                return 0
 
         # 6. Evaluate Gate Decision
         gate_failed = config.should_fail(findings)
