@@ -226,14 +226,20 @@ def policy_to_audit_config(raw: Dict[str, Any], policy_sha256: Optional[str] = N
 
     disabled_rules: List[str] = []
     severity_overrides: Dict[str, str] = {}
-    rules_sec = policy_sec.get("rules", {}) or {}
-
-    for r_id, r_conf in rules_sec.items():
-        r_id_upper = str(r_id).upper().strip()
-        if r_conf.get("enabled") is False:
-            disabled_rules.append(r_id_upper)
-        if "severity" in r_conf:
-            severity_overrides[r_id_upper] = str(r_conf["severity"]).strip().lower()
+    # None => run every implemented rule (RULE_REGISTRY) by default.
+    # A list => only the explicitly-enabled rules in the policy's rules section run.
+    enabled_rules: Optional[List[str]] = None
+    rules_sec = policy_sec.get("rules", {})
+    if rules_sec:
+        enabled_rules = []
+        for r_id, r_conf in rules_sec.items():
+            r_id_upper = str(r_id).upper().strip()
+            if r_conf.get("enabled") is False:
+                disabled_rules.append(r_id_upper)
+            else:
+                enabled_rules.append(r_id_upper)
+            if "severity" in r_conf:
+                severity_overrides[r_id_upper] = str(r_conf["severity"]).strip().lower()
 
     exempt_sec = policy_sec.get("exemptions", {}) or {}
     exempt_pk = exempt_sec.get("tables_without_pk", [])
@@ -245,6 +251,7 @@ def policy_to_audit_config(raw: Dict[str, Any], policy_sha256: Optional[str] = N
 
     return AuditConfig(
         disabled_rules=disabled_rules,
+        enabled_rules=enabled_rules,
         fail_on=fail_on,
         exempt_tables_pk=list(exempt_pk),
         exempt_tables_timestamps=list(exempt_ts),

@@ -56,6 +56,38 @@ def test_cli_explicit_policy_reports_is_default_false_and_path():
     assert "schemaguardian.yaml" in data["source_path"]
 
 
+def test_cli_unimplemented_rule_not_in_registry_fails_closed(tmp_path):
+    """An enabled rule absent from RULE_REGISTRY fails closed: exit 2, incomplete report."""
+    policy_file = tmp_path / "sg009.yaml"
+    policy_file.write_text(
+        "version: '1.0'\ndialect: mysql\nfail_on: high\npolicy:\n  rules:\n    SG-009:\n      enabled: true\n      severity: critical\n",
+        encoding="utf-8",
+    )
+    res = run_cli("audit", GOOD_SCHEMA, "--policy", str(policy_file), "--format", "json")
+    assert res.returncode == 2
+    assert "rule SG-009 is not implemented" in res.stderr
+    assert "audit incomplete: rule SG-009 failed" in res.stderr
+    data = json.loads(res.stdout)
+    assert data["incomplete"] is True
+    assert "SG-009" in data["failed_rules"]
+
+
+def test_cli_stub_rule_removed_from_registry_fails_closed(tmp_path):
+    """A stub rule (removed from RULE_REGISTRY) enabled in policy fails closed: exit 2."""
+    policy_file = tmp_path / "sg005.yaml"
+    policy_file.write_text(
+        "version: '1.0'\ndialect: mysql\nfail_on: high\npolicy:\n  rules:\n    SG-005:\n      enabled: true\n      severity: low\n",
+        encoding="utf-8",
+    )
+    res = run_cli("audit", GOOD_SCHEMA, "--policy", str(policy_file), "--format", "json")
+    assert res.returncode == 2
+    assert "rule SG-005 is not implemented" in res.stderr
+    assert "audit incomplete: rule SG-005 failed" in res.stderr
+    data = json.loads(res.stdout)
+    assert data["incomplete"] is True
+    assert "SG-005" in data["failed_rules"]
+
+
 def test_cli_exit_1_on_problematic_schema():
     """Verify schema with high/critical findings exits with 1 when fail_on is high."""
     res = run_cli("audit", PROBLEMATIC_SCHEMA)

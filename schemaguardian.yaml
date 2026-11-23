@@ -24,22 +24,22 @@ policy:
       enabled: false
       severity: low
     SG-006:
-      enabled: true
+      enabled: false
       severity: informational
     SG-007:
-      enabled: true
+      enabled: false
       severity: medium
     SG-008:
       enabled: false
       severity: informational
     SG-009:
-      enabled: true
+      enabled: false
       severity: critical
     SG-010:
-      enabled: true
+      enabled: false
       severity: medium
     SG-011:
-      enabled: true
+      enabled: false
       severity: high
 
   exemptions:

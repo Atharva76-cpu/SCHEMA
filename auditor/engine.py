@@ -36,17 +36,31 @@ class AuditEngine:
                     if warn_msg not in schema.parse_warnings:
                         schema.parse_warnings.append(warn_msg)
 
-        # Determine which rules to execute
-        rules_to_run = {}
-        for rule_id, rule_func in RULE_REGISTRY.items():
-            if self.config.enabled_rules is not None and rule_id not in self.config.enabled_rules:
-                continue
-            if rule_id in self.config.disabled_rules:
-                continue
-            rules_to_run[rule_id] = rule_func
+        # Determine which rules to execute.
+        # When the policy names rules explicitly, only those run; otherwise every
+        # implemented rule in RULE_REGISTRY runs by default. A rule enabled in the
+        # policy but absent from RULE_REGISTRY (a removed stub or a not-yet-
+        # implemented rule) fails closed: it is recorded as failed and the audit
+        # is incomplete.
+        if self.config.enabled_rules is not None:
+            candidate_rules = [
+                rule_id
+                for rule_id in self.config.enabled_rules
+                if rule_id not in self.config.disabled_rules
+            ]
+        else:
+            candidate_rules = list(RULE_REGISTRY.keys())
 
         # Execute rules with isolation
-        for rule_id, rule_func in rules_to_run.items():
+        for rule_id in candidate_rules:
+            rule_func = RULE_REGISTRY.get(rule_id)
+            if rule_func is None:
+                # Enabled but not implemented: fail closed.
+                failed_rule_ids.append(rule_id)
+                warn_msg = f"rule {rule_id} is not implemented"
+                if warn_msg not in schema.parse_warnings:
+                    schema.parse_warnings.append(warn_msg)
+                continue
             try:
                 rule_findings = rule_func(schema, self.config)
                 findings.extend(rule_findings)
