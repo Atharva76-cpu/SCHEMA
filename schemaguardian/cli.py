@@ -1,0 +1,248 @@
+"""CLI Release Gate entrypoint for SchemaGuardian."""
+
+import argparse
+from datetime import datetime, timezone
+import os
+import sys
+from typing import List, Optional
+
+from auditor.engine import AuditEngine
+from models.policy import PolicyValidationError, load_policy
+from models.schema_model import AuditConfig, Finding, SEVERITIES, SEVERITY_ORDER
+from parser.sql_parser import SchemaParserError, parse_mysql_ddl
+from reports.formatter import format_json_report
+
+
+def parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parses command line arguments."""
+    parser = argparse.ArgumentParser(
+        prog="schemaguardian",
+        description="SchemaGuardian — Explainable Database Schema Release Gate.",
+    )
+    subparsers = parser.add_subparsers(dest="subcommand", help="Available commands")
+
+    audit_parser = subparsers.add_parser("audit", help="Audit SQL schema definitions against policy")
+    audit_parser.add_argument("schema_path", help="Path to SQL DDL schema file (.sql)")
+    audit_parser.add_argument(
+        "--policy",
+        help="Path to schemaguardian.yaml policy file (default: built-in defaults with fail_on: high)",
+        default=None,
+    )
+    audit_parser.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Output format: 'text' for human-readable terminal summary, 'json' for CI/automation (default: text)",
+    )
+    audit_parser.add_argument(
+        "--now",
+        help="Injected ISO 8601 UTC timestamp for reproducible evaluation (e.g. 2026-11-23T12:00:00Z)",
+        default=None,
+    )
+
+    args = parser.parse_args(argv)
+    if not args.subcommand:
+        parser.print_help(sys.stderr)
+        sys.exit(2)
+    return args
+
+
+def validate_now_timestamp(now_str: Optional[str]) -> Optional[str]:
+    """Validates ISO 8601 timestamp string. Returns normalized string or raises ValueError."""
+    if now_str is None:
+        return None
+    trimmed = now_str.strip()
+    if not trimmed:
+        raise ValueError("Invalid ISO 8601 timestamp for --now: empty timestamp string")
+    try:
+        # Normalize trailing Z to +00:00 for robust ISO parsing across Python versions
+        dt = datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
+        return now_str
+    except Exception as exc:
+        raise ValueError(f"Invalid ISO 8601 timestamp for --now: '{now_str}' ({str(exc)})") from exc
+
+
+def render_text_report(
+    schema_path: str,
+    dialect: str,
+    table_count: int,
+    policy_source: str,
+    fail_on: str,
+    findings: List[Finding],
+    warnings: List[str],
+    gate_failed: bool,
+    failing_count: int,
+) -> str:
+    """Renders human-readable terminal output sorted by severity, table, and column."""
+    lines: List[str] = []
+    lines.append("================================================================================")
+    lines.append("SchemaGuardian -- Database Schema Release Gate")
+    lines.append("================================================================================")
+    lines.append(f"Target Schema : {schema_path} (Dialect: {dialect}, Tables: {table_count})")
+    lines.append(f"Policy Source : {policy_source}")
+    lines.append(f"Gating Policy : fail_on = '{fail_on}'")
+    lines.append("--------------------------------------------------------------------------------")
+
+    if warnings:
+        lines.append("Warnings:")
+        for w in warnings:
+            lines.append(f"  [WARN] {w}")
+        lines.append("--------------------------------------------------------------------------------")
+
+    if not findings:
+        lines.append("No schema issues detected. All checks passed.")
+    else:
+        lines.append(f"Findings ({len(findings)} total):")
+        lines.append("")
+        for f in findings:
+            obj_desc = f"{f.table or ''}"
+            if f.column:
+                obj_desc += f".{f.column}" if obj_desc else f.column
+            if not obj_desc:
+                obj_desc = "(schema)"
+
+            sev_badge = f"[{f.severity.upper()}]".ljust(16)
+            lines.append(f"{sev_badge} {f.rule_id}: {f.title} -> {obj_desc}")
+            lines.append(f"                 Fingerprint   : {f.fingerprint}")
+            lines.append(f"                 Rationale     : {f.rationale}")
+            lines.append(f"                 Recommendation: {f.recommendation}")
+            if f.limitations:
+                lines.append(f"                 Limitations   : {f.limitations}")
+            lines.append("")
+
+    lines.append("--------------------------------------------------------------------------------")
+    # Severity breakdown
+    sev_counts = {s: 0 for s in SEVERITIES}
+    for f in findings:
+        sev = f.severity.lower()
+        if sev in sev_counts:
+            sev_counts[sev] += 1
+
+    counts_str = " | ".join(f"{s}: {sev_counts[s]}" for s in SEVERITIES)
+    lines.append(f"Severity Breakdown: {counts_str}")
+
+    if gate_failed:
+        lines.append(
+            f"Gate Result       : FAILED (Exit Code 1) -- {failing_count} finding(s) meet or exceed fail_on threshold '{fail_on}'."
+        )
+    else:
+        if fail_on == "never":
+            lines.append("Gate Result       : PASSED (Exit Code 0) -- fail_on is set to 'never'.")
+        else:
+            lines.append(
+                f"Gate Result       : PASSED (Exit Code 0) -- 0 findings meet or exceed fail_on threshold '{fail_on}'."
+            )
+    lines.append("================================================================================")
+    return "\n".join(lines)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """Main CLI entrypoint. Returns exit code 0, 1, or 2."""
+    try:
+        args = parse_cli_args(argv)
+    except SystemExit as exc:
+        return exc.code
+    except Exception as exc:
+        sys.stderr.write(f"internal error: {type(exc).__name__}: {str(exc)}\n")
+        return 2
+
+    try:
+        # 1. Validate --now parameter if supplied
+        try:
+            now_utc = validate_now_timestamp(args.now)
+        except ValueError as exc:
+            sys.stderr.write(f"Error: {str(exc)}\n")
+            return 2
+
+        # 2. Verify schema file exists
+        if not os.path.isfile(args.schema_path):
+            sys.stderr.write(f"Error: Schema file not found: '{args.schema_path}'\n")
+            return 2
+
+        try:
+            with open(args.schema_path, "r", encoding="utf-8") as f:
+                sql_text = f.read()
+        except Exception as exc:
+            sys.stderr.write(f"Error reading schema file '{args.schema_path}': {str(exc)}\n")
+            return 2
+
+        # 3. Load policy file
+        raw_policy_content: Optional[str] = None
+        if args.policy:
+            if not os.path.isfile(args.policy):
+                sys.stderr.write(f"Policy Error: Policy file not found: '{args.policy}'\n")
+                return 2
+            try:
+                with open(args.policy, "r", encoding="utf-8") as f:
+                    raw_policy_content = f.read()
+            except Exception as exc:
+                sys.stderr.write(f"Policy Error reading '{args.policy}': {str(exc)}\n")
+                return 2
+
+        try:
+            config = load_policy(args.policy)
+            policy_source = args.policy if args.policy else "built-in defaults"
+        except PolicyValidationError as exc:
+            sys.stderr.write(f"Policy Error: {str(exc)}\n")
+            return 2
+
+        # 4. Parse MySQL DDL
+        try:
+            schema = parse_mysql_ddl(sql_text, source_name=os.path.basename(args.schema_path))
+        except SchemaParserError as exc:
+            sys.stderr.write(f"Parse Error: {str(exc)}\n")
+            return 2
+
+        # 5. Execute Audit Engine
+        engine = AuditEngine(config=config)
+        findings = engine.run(schema)
+
+        # 6. Evaluate Gate Decision
+        gate_failed = config.should_fail(findings)
+
+        # Count failing findings for reporting
+        failing_count = 0
+        threshold = (config.fail_on or "high").lower().strip()
+        if threshold != "never" and threshold in SEVERITY_ORDER:
+            t_rank = SEVERITY_ORDER[threshold]
+            failing_count = sum(1 for f in findings if SEVERITY_ORDER.get(f.severity.lower(), 99) <= t_rank)
+
+        # 7. Output according to format
+        # Warnings go to stderr in both formats
+        for w in schema.parse_warnings:
+            sys.stderr.write(f"Warning: {w}\n")
+
+        if args.format == "json":
+            # JSON output goes exclusively to stdout
+            report_json = format_json_report(
+                schema=schema,
+                findings=findings,
+                raw_sql=sql_text,
+                policy_content=raw_policy_content,
+                now_utc=now_utc,
+                is_default_policy=config.is_default_policy,
+            )
+            sys.stdout.write(report_json + "\n")
+        else:
+            text_output = render_text_report(
+                schema_path=args.schema_path,
+                dialect=schema.dialect,
+                table_count=len(schema.tables),
+                policy_source=policy_source,
+                fail_on=config.fail_on,
+                findings=findings,
+                warnings=schema.parse_warnings,
+                gate_failed=gate_failed,
+                failing_count=failing_count,
+            )
+            sys.stdout.write(text_output + "\n")
+
+        return 1 if gate_failed else 0
+
+    except Exception as exc:
+        sys.stderr.write(f"internal error: {type(exc).__name__}: {str(exc)}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

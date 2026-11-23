@@ -1,0 +1,58 @@
+version: "1.0"
+dialect: mysql
+
+# CI Gating Threshold: fail if any unsuppressed finding meets or exceeds this severity
+# Severity hierarchy: critical (0) > high (1) > medium (2) > low (3) > informational (4)
+# Evaluated AFTER rule severity overrides are applied. 'never' exits 0 but still prints all findings.
+fail_on: high
+
+policy:
+  rules:
+    SG-001:
+      enabled: true
+      severity: high
+    SG-002:
+      enabled: true
+      severity: critical
+    SG-003:
+      enabled: true
+      severity: medium
+    SG-004:
+      enabled: true
+      severity: high
+    SG-005:
+      enabled: false
+      severity: low
+    SG-006:
+      enabled: true
+      severity: informational
+    SG-007:
+      enabled: true
+      severity: medium
+    SG-008:
+      enabled: false
+      severity: informational
+    SG-009:
+      enabled: true
+      severity: critical
+    SG-010:
+      enabled: true
+      severity: medium
+    SG-011:
+      enabled: true
+      severity: high
+
+  exemptions:
+    tables_without_pk:
+      - "staging_*"
+      - "temp_*"
+      - "audit_log"
+    tables_without_timestamps:
+      - "*_lookup"
+      - "spatial_ref_sys"
+
+  workload:
+    default_growth_rate: "high"
+    projected_row_volumes:
+      orders: 5000000000
+      telemetry_events: 500000

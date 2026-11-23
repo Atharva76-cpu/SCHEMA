@@ -1,0 +1,62 @@
+"""Audit Execution Engine for SchemaGuardian AI."""
+
+from typing import List, Optional
+from models.schema_model import AuditConfig, Finding, Schema, SEVERITY_ORDER
+from rules import RULE_REGISTRY
+
+
+class AuditEngine:
+    """Orchestrates rule execution across a parsed database schema."""
+
+    def __init__(self, config: Optional[AuditConfig] = None):
+        self.config = config or AuditConfig()
+
+    def run(self, schema: Schema) -> List[Finding]:
+        """
+        Executes all active rules against the schema and returns sorted findings.
+        """
+        findings: List[Finding] = []
+
+        # Check workload assumptions against declared tables
+        if self.config.projected_row_volumes:
+            for tbl_name in sorted(self.config.projected_row_volumes.keys()):
+                if schema.get_table(tbl_name) is None:
+                    warn_msg = f"Workload assumption references undeclared table '{tbl_name}'."
+                    if warn_msg not in schema.parse_warnings:
+                        schema.parse_warnings.append(warn_msg)
+
+        # Determine which rules to execute
+        rules_to_run = {}
+        for rule_id, rule_func in RULE_REGISTRY.items():
+            if self.config.enabled_rules is not None and rule_id not in self.config.enabled_rules:
+                continue
+            if rule_id in self.config.disabled_rules:
+                continue
+            rules_to_run[rule_id] = rule_func
+
+        # Execute rules with isolation
+        for rule_id, rule_func in rules_to_run.items():
+            try:
+                rule_findings = rule_func(schema, self.config)
+                findings.extend(rule_findings)
+            except Exception as exc:
+                # Isolate unexpected failure: never crash the whole audit, surface as warning in report
+                warn_msg = f"Rule '{rule_id}' failed to execute: {type(exc).__name__}: {str(exc)}"
+                if warn_msg not in schema.parse_warnings:
+                    schema.parse_warnings.append(warn_msg)
+
+        # Predictable sorting: Severity first, then table name, then rule_id
+        def sort_key(f: Finding):
+            sev_rank = SEVERITY_ORDER.get(f.severity.lower(), 99)
+            tbl = f.table or ""
+            col = f.column or ""
+            return (sev_rank, tbl, col, f.rule_id)
+
+        findings.sort(key=sort_key)
+        return findings
+
+
+def run_audit(schema: Schema, config: Optional[AuditConfig] = None) -> List[Finding]:
+    """Convenience functional wrapper for AuditEngine."""
+    engine = AuditEngine(config=config)
+    return engine.run(schema)
