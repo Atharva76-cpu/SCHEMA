@@ -173,7 +173,8 @@ class Finding:
 @dataclass
 class AuditConfig:
     """Configuration options for schema auditing."""
-    enabled_rules: Optional[List[str]] = None
+    enabled_rules: Optional[List[str]] = None  # None => run all registered rules by default
+    explicitly_enabled_rules: List[str] = field(default_factory=list)  # rule IDs the policy explicitly enables (incl. unimplemented ones, for fail-closed)
     disabled_rules: List[str] = field(default_factory=list)
     fail_on: str = "high"  # critical, high, medium, low, never
     exempt_tables_pk: List[str] = field(default_factory=list)

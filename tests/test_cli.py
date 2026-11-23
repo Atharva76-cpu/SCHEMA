@@ -56,6 +56,43 @@ def test_cli_explicit_policy_reports_is_default_false_and_path():
     assert "schemaguardian.yaml" in data["source_path"]
 
 
+def test_cli_policy_only_sg002_still_runs_other_rules_at_default(tmp_path):
+    """A policy listing only SG-002 still runs unlisted registered rules (SG-001, SG-003, SG-004) at default; only enabled: false disables."""
+    policy_file = tmp_path / "only_sg002.yaml"
+    policy_file.write_text(
+        "version: '1.0'\ndialect: mysql\nfail_on: high\npolicy:\n  rules:\n    SG-002:\n      enabled: true\n      severity: critical\n",
+        encoding="utf-8",
+    )
+    res = run_cli("audit", PROBLEMATIC_SCHEMA, "--policy", str(policy_file), "--format", "json")
+    # SG-002 is critical and fail_on is high => gate fails (exit 1), but JSON is still on stdout.
+    data = json.loads(res.stdout)
+    assert data.get("incomplete") is not True
+    assert data.get("failed_rules", []) == []
+    rule_ids = {f["rule_id"] for f in data["findings"]}
+    # SG-002 ran with its override severity
+    assert "SG-002" in rule_ids
+    sg002 = [f for f in data["findings"] if f["rule_id"] == "SG-002"][0]
+    assert sg002["severity"] == "critical"
+    # Unlisted registered rules still run at their defaults
+    assert "SG-003" in rule_ids
+    sg003 = [f for f in data["findings"] if f["rule_id"] == "SG-003"][0]
+    assert sg003["severity"] == "medium"  # SG-003 default severity
+    assert "SG-004" in rule_ids
+    # SG-001 executes at default (this minimal policy has no staging_* exemption,
+    # so staging_logs is flagged at default medium severity).
+    from models.policy import load_policy
+    from parser.sql_parser import parse_mysql_ddl
+    from rules.structure import check_missing_primary_key
+
+    cfg = load_policy(str(policy_file))
+    schema = parse_mysql_ddl(open(PROBLEMATIC_SCHEMA, encoding="utf-8").read())
+    sg001_findings = check_missing_primary_key(schema, cfg)
+    assert len(sg001_findings) == 1
+    assert sg001_findings[0].rule_id == "SG-001"
+    assert sg001_findings[0].table == "staging_logs"
+    assert sg001_findings[0].severity == "medium"  # SG-001 default severity
+
+
 def test_cli_unimplemented_rule_not_in_registry_fails_closed(tmp_path):
     """An enabled rule absent from RULE_REGISTRY fails closed: exit 2, incomplete report."""
     policy_file = tmp_path / "sg009.yaml"

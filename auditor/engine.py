@@ -37,19 +37,14 @@ class AuditEngine:
                         schema.parse_warnings.append(warn_msg)
 
         # Determine which rules to execute.
-        # When the policy names rules explicitly, only those run; otherwise every
-        # implemented rule in RULE_REGISTRY runs by default. A rule enabled in the
-        # policy but absent from RULE_REGISTRY (a removed stub or a not-yet-
-        # implemented rule) fails closed: it is recorded as failed and the audit
-        # is incomplete.
-        if self.config.enabled_rules is not None:
-            candidate_rules = [
-                rule_id
-                for rule_id in self.config.enabled_rules
-                if rule_id not in self.config.disabled_rules
-            ]
-        else:
-            candidate_rules = list(RULE_REGISTRY.keys())
+        # All implemented rules in RULE_REGISTRY run by default (minus disabled),
+        # plus any rule the policy explicitly enables - including unimplemented
+        # ones, which fail closed below. This means an unlisted registered rule
+        # still runs at its default, while an explicitly-enabled but missing
+        # rule makes the audit incomplete (exit 2).
+        candidate_rules = set(RULE_REGISTRY.keys()) - set(self.config.disabled_rules)
+        candidate_rules.update(self.config.explicitly_enabled_rules)
+        candidate_rules = sorted(candidate_rules)
 
         # Execute rules with isolation
         for rule_id in candidate_rules:
