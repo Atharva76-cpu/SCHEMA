@@ -143,7 +143,7 @@ def check_sensitive_columns(schema: Schema, config: AuditConfig) -> List[Finding
 
                 # Differentiate explicitly labeled hashes from raw unhashed password fields
                 if matched_pattern_key == "password" and any(h in tokens for h in ("hash", "hashed", "digest")):
-                    default_sev = "medium"
+                    default_sev = "informational"
                     title = "Authentication secret hash (verify algorithm)"
                     rec = (
                         "Column appears to store a password hash. Verify that an approved memory-hard algorithm "
