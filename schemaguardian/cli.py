@@ -40,6 +40,11 @@ def parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Injected ISO 8601 UTC timestamp for reproducible evaluation (e.g. 2026-11-23T12:00:00Z)",
         default=None,
     )
+    audit_parser.add_argument(
+        "--baseline",
+        help="Path to baseline JSON file (produced by `schemaguardian baseline`) to baseline certain findings",
+        default=None,
+    )
 
     baseline_parser = subparsers.add_parser(
         "baseline",
@@ -236,7 +241,40 @@ def main(argv: Optional[List[str]] = None) -> int:
         findings, failed_rule_ids = engine.run(schema)
         is_incomplete = len(failed_rule_ids) > 0
 
-        # Handle baseline subcommand
+        # --- Baseline handling for audit subcommand ---
+        baselined_fingerprints = set()
+        is_baseline_valid = True
+        baseline_path = getattr(args, "baseline", None)
+
+        if args.subcommand == "audit" and baseline_path:
+            # Validate baseline file exists
+            if not os.path.isfile(baseline_path):
+                sys.stderr.write(f"Error: Baseline file not found: '{baseline_path}'\n")
+                return 2
+            try:
+                with open(baseline_path, "r", encoding="utf-8") as f:
+                    baseline_data = json.load(f)
+            except json.JSONDecodeError as exc:
+                sys.stderr.write(f"Error: Baseline file is not valid JSON: '{baseline_path}' ({exc})\n")
+                return 2
+            except Exception as exc:
+                sys.stderr.write(f"Error reading baseline file '{baseline_path}': {str(exc)}\n")
+                return 2
+
+            # Validate baseline structure
+            if baseline_data.get("baseline_version") != "1":
+                sys.stderr.write(f"Error: Baseline file has unexpected version: expected '1', got '{baseline_data.get('baseline_version')}'\n")
+                return 2
+
+            fp_list = baseline_data.get("fingerprints")
+            if not isinstance(fp_list, list) or not all(isinstance(f, str) for f in fp_list):
+                sys.stderr.write(f"Error: Baseline 'fingerprints' must be a list of strings\n")
+                return 2
+
+            baselined_fingerprints = set(fp_list)
+            # Fingerprints should be sorted per baseline writer, but we use a set for lookup
+
+        # Handle baseline subcommand (standalone baseline generation)
         if args.subcommand == "baseline":
             if is_incomplete:
                 for rid in sorted(failed_rule_ids):
@@ -285,15 +323,27 @@ def main(argv: Optional[List[str]] = None) -> int:
 
                 return 0
 
-        # 6. Evaluate Gate Decision
-        gate_failed = config.should_fail(findings)
+        # Adjust findings: mark baselined fingerprints
+        for f in findings:
+            if f.fingerprint in baselined_fingerprints:
+                f.baselined = True
+            else:
+                f.baselined = False
 
-        # Count failing findings for reporting
+        # 6. Evaluate Gate Decision
+        # Only consider non-baselined findings for the gate
+        non_baselined_findings = [f for f in findings if not f.baselined]
+        gate_failed = config.should_fail(non_baselined_findings)
+
+        # Count failing findings for reporting (only non-baselined)
         failing_count = 0
         threshold = (config.fail_on or "high").lower().strip()
         if threshold != "never" and threshold in SEVERITY_ORDER:
             t_rank = SEVERITY_ORDER[threshold]
-            failing_count = sum(1 for f in findings if SEVERITY_ORDER.get(f.severity.lower(), 99) <= t_rank)
+            failing_count = sum(
+                1 for f in non_baselined_findings
+                if SEVERITY_ORDER.get(f.severity.lower(), 99) <= t_rank
+            )
 
         # 7. Output according to format
         # Warnings go to stderr in both formats

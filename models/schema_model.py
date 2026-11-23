@@ -141,6 +141,7 @@ class Finding:
     table: Optional[str] = None
     column: Optional[str] = None
     evidence: Dict[str, Any] = field(default_factory=dict)
+    baselined: bool = False
 
     @property
     def fingerprint(self) -> str:
@@ -167,6 +168,7 @@ class Finding:
             "confidence": self.confidence,
             "limitations": self.limitations,
             "evidence": self.evidence,
+            "baselined": self.baselined,
         }
 
 
