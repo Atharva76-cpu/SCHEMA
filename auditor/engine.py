@@ -1,6 +1,6 @@
 """Audit Execution Engine for SchemaGuardian AI."""
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from models.schema_model import AuditConfig, Finding, Schema, SEVERITY_ORDER
 from rules import RULE_REGISTRY
 
@@ -11,11 +11,22 @@ class AuditEngine:
     def __init__(self, config: Optional[AuditConfig] = None):
         self.config = config or AuditConfig()
 
-    def run(self, schema: Schema) -> List[Finding]:
+    def run(self, schema: Schema) -> Tuple[List[Finding], List[str]]:
         """
-        Executes all active rules against the schema and returns sorted findings.
+        Executes all active rules against the schema.
+
+        Returns:
+            (findings, failed_rule_ids)
+            - findings: sorted list of Finding objects from all rules that succeeded
+            - failed_rule_ids: list of rule IDs whose execution raised an exception
+
+        A non-empty failed_rule_ids means the audit is incomplete. The caller is
+        responsible for marking the report incomplete and exiting with code 2.
+        Each failure is also appended to schema.parse_warnings so it appears in
+        both text and JSON output.
         """
         findings: List[Finding] = []
+        failed_rule_ids: List[str] = []
 
         # Check workload assumptions against declared tables
         if self.config.projected_row_volumes:
@@ -40,7 +51,8 @@ class AuditEngine:
                 rule_findings = rule_func(schema, self.config)
                 findings.extend(rule_findings)
             except Exception as exc:
-                # Isolate unexpected failure: never crash the whole audit, surface as warning in report
+                # Isolate unexpected failure; record ID and surface as warning
+                failed_rule_ids.append(rule_id)
                 warn_msg = f"Rule '{rule_id}' failed to execute: {type(exc).__name__}: {str(exc)}"
                 if warn_msg not in schema.parse_warnings:
                     schema.parse_warnings.append(warn_msg)
@@ -53,10 +65,10 @@ class AuditEngine:
             return (sev_rank, tbl, col, f.rule_id)
 
         findings.sort(key=sort_key)
-        return findings
+        return findings, failed_rule_ids
 
 
-def run_audit(schema: Schema, config: Optional[AuditConfig] = None) -> List[Finding]:
-    """Convenience functional wrapper for AuditEngine."""
+def run_audit(schema: Schema, config: Optional[AuditConfig] = None) -> Tuple[List[Finding], List[str]]:
+    """Convenience functional wrapper for AuditEngine. Returns (findings, failed_rule_ids)."""
     engine = AuditEngine(config=config)
     return engine.run(schema)

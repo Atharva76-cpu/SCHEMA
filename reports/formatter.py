@@ -25,10 +25,13 @@ def generate_audit_report(
     policy_content: Optional[str] = None,
     now_utc: Optional[str] = None,
     is_default_policy: bool = False,
+    incomplete: bool = False,
+    failed_rule_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Builds the standardized dictionary matching the SchemaGuardian JSON contract.
     Includes reproducibility block (hashes of input and policy, default policy indicator) and supports clock injection.
+    When incomplete=True, the report includes "incomplete": true and "failed_rules" listing failed rule IDs.
     """
     sev_counts = Counter(f.severity.lower() for f in findings)
     cat_counts = Counter(f.category.lower() for f in findings)
@@ -59,7 +62,7 @@ def generate_audit_report(
         "signing_status": "unsigned (cryptographic signing planned for future release)",
     }
 
-    report = {
+    report: Dict[str, Any] = {
         "report_version": "1.0",
         "tool": "SchemaGuardian",
         "dialect": schema.dialect,
@@ -69,6 +72,10 @@ def generate_audit_report(
         "parse_warnings": schema.parse_warnings,
         "findings": [f.to_dict() for f in findings],
     }
+
+    if incomplete:
+        report["incomplete"] = True
+        report["failed_rules"] = sorted(failed_rule_ids or [])
 
     return report
 
@@ -80,6 +87,8 @@ def format_json_report(
     policy_content: Optional[str] = None,
     now_utc: Optional[str] = None,
     is_default_policy: bool = False,
+    incomplete: bool = False,
+    failed_rule_ids: Optional[List[str]] = None,
     indent: int = 2,
 ) -> str:
     """Serializes the audit report into a valid UTF-8 formatted JSON string."""
@@ -90,5 +99,7 @@ def format_json_report(
         policy_content=policy_content,
         now_utc=now_utc,
         is_default_policy=is_default_policy,
+        incomplete=incomplete,
+        failed_rule_ids=failed_rule_ids,
     )
     return json.dumps(report_dict, indent=indent, ensure_ascii=False)

@@ -5,3 +5,5 @@ __pycache__/
 *.py[cod]
 *.sqlite
 .streamlit/
+reports/
+tmp_*.yaml

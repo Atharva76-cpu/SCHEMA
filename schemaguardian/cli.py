@@ -48,7 +48,7 @@ def parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 
 def validate_now_timestamp(now_str: Optional[str]) -> Optional[str]:
-    """Validates ISO 8601 timestamp string. Returns normalized string or raises ValueError."""
+    """Validates ISO 8601 timestamp string. Returns trimmed, validated string or raises ValueError."""
     if now_str is None:
         return None
     trimmed = now_str.strip()
@@ -57,7 +57,7 @@ def validate_now_timestamp(now_str: Optional[str]) -> Optional[str]:
     try:
         # Normalize trailing Z to +00:00 for robust ISO parsing across Python versions
         dt = datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
-        return now_str
+        return trimmed
     except Exception as exc:
         raise ValueError(f"Invalid ISO 8601 timestamp for --now: '{now_str}' ({str(exc)})") from exc
 
@@ -72,6 +72,8 @@ def render_text_report(
     warnings: List[str],
     gate_failed: bool,
     failing_count: int,
+    incomplete: bool = False,
+    failed_rule_ids: Optional[List[str]] = None,
 ) -> str:
     """Renders human-readable terminal output sorted by severity, table, and column."""
     lines: List[str] = []
@@ -132,6 +134,10 @@ def render_text_report(
             lines.append(
                 f"Gate Result       : PASSED (Exit Code 0) -- 0 findings meet or exceed fail_on threshold '{fail_on}'."
             )
+
+    if incomplete and failed_rule_ids:
+        lines.append(f"Audit Status      : INCOMPLETE (Exit Code 2) -- rule(s) failed: {', '.join(sorted(failed_rule_ids))}")
+
     lines.append("================================================================================")
     return "\n".join(lines)
 
@@ -195,7 +201,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         # 5. Execute Audit Engine
         engine = AuditEngine(config=config)
-        findings = engine.run(schema)
+        findings, failed_rule_ids = engine.run(schema)
+        is_incomplete = len(failed_rule_ids) > 0
 
         # 6. Evaluate Gate Decision
         gate_failed = config.should_fail(findings)
@@ -221,6 +228,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 policy_content=raw_policy_content,
                 now_utc=now_utc,
                 is_default_policy=config.is_default_policy,
+                incomplete=is_incomplete,
+                failed_rule_ids=failed_rule_ids,
             )
             sys.stdout.write(report_json + "\n")
         else:
@@ -234,8 +243,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 warnings=schema.parse_warnings,
                 gate_failed=gate_failed,
                 failing_count=failing_count,
+                incomplete=is_incomplete,
+                failed_rule_ids=failed_rule_ids,
             )
             sys.stdout.write(text_output + "\n")
+
+        # Exit 2 if any rule failed (audit incomplete), regardless of gate result
+        if is_incomplete:
+            for rid in sorted(failed_rule_ids):
+                sys.stderr.write(f"audit incomplete: rule {rid} failed\n")
+            return 2
 
         return 1 if gate_failed else 0
 

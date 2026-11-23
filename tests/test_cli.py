@@ -160,8 +160,8 @@ def test_cli_warnings_go_to_stderr_in_both_formats(tmp_path):
     assert "reproducibility_block" in parsed
 
 
-def test_cli_broken_rule_surfaces_as_warning_in_report(monkeypatch, capsys):
-    """Ensure a rule that crashes inside the engine surfaces as a warning in the report."""
+def test_cli_broken_rule_fails_closed_and_marks_incomplete(monkeypatch, capsys):
+    """Ensure a crashing rule fails closed: exit 2, report marked incomplete."""
     from rules import RULE_REGISTRY
     import schemaguardian.cli as cli
 
@@ -171,11 +171,14 @@ def test_cli_broken_rule_surfaces_as_warning_in_report(monkeypatch, capsys):
     monkeypatch.setitem(RULE_REGISTRY, "SG-001", broken_rule)
 
     code = cli.main(["audit", GOOD_SCHEMA, "--format", "json"])
-    assert code == 0
+    assert code == 2
 
     captured = capsys.readouterr()
     assert "Warning: Rule 'SG-001' failed to execute: RuntimeError: Deliberately broken rule failure" in captured.err
+    assert "audit incomplete: rule SG-001 failed" in captured.err
     data = json.loads(captured.out)
+    assert data["incomplete"] is True
+    assert data["failed_rules"] == ["SG-001"]
     assert any("SG-001" in w for w in data["parse_warnings"])
 
 

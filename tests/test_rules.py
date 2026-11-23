@@ -377,7 +377,7 @@ def test_audit_engine_execution_and_sorting():
     """
     schema = parse_mysql_ddl(sql)
     engine = AuditEngine()
-    findings = engine.run(schema)
+    findings, _failed = engine.run(schema)
 
     rule_ids = [f.rule_id for f in findings]
     assert "SG-001" in rule_ids  # Missing PK (medium)
@@ -394,7 +394,7 @@ def test_json_report_contract_and_reproducibility_block():
     """Verify generated JSON report adheres to contract with reproducibility block and clock injection."""
     sql = "CREATE TABLE t1 (user_password VARCHAR(255));"
     schema = parse_mysql_ddl(sql)
-    findings = run_audit(schema)
+    findings, _failed = run_audit(schema)
 
     fixed_clock = "2026-11-23T12:00:00Z"
     report_dict = generate_audit_report(
@@ -434,11 +434,11 @@ def test_deterministic_output_across_runs_with_injected_clock():
     fixed_time = "2026-11-23T10:00:00Z"
 
     schema1 = parse_mysql_ddl(sql)
-    findings1 = run_audit(schema1)
+    findings1, _failed1 = run_audit(schema1)
     json1 = format_json_report(schema1, findings1, raw_sql=sql, now_utc=fixed_time)
 
     schema2 = parse_mysql_ddl(sql)
-    findings2 = run_audit(schema2)
+    findings2, _failed2 = run_audit(schema2)
     json2 = format_json_report(schema2, findings2, raw_sql=sql, now_utc=fixed_time)
 
     assert json1 == json2

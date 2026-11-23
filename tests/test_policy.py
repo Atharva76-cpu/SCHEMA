@@ -285,7 +285,7 @@ policy:
     sql = "CREATE TABLE no_pk_table (msg TEXT);"
     schema = parse_mysql_ddl(sql)
     engine = AuditEngine(config=config)
-    findings = engine.run(schema)
+    findings, _failed = engine.run(schema)
 
     # SG-001 should not have been executed
     sg001_findings = [f for f in findings if f.rule_id == "SG-001"]
@@ -302,7 +302,7 @@ def test_workload_entry_undeclared_table_produces_warning():
     schema = parse_mysql_ddl(sql)
 
     engine = AuditEngine(config=config)
-    engine.run(schema)
+    _findings, _failed = engine.run(schema)
 
     warnings = [w for w in schema.parse_warnings if "workload assumption" in w.lower()]
     assert len(warnings) >= 1
