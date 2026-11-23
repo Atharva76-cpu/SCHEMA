@@ -32,6 +32,30 @@ def test_cli_exit_0_on_good_schema():
     assert "Gate Result       : PASSED (Exit Code 0)" in res.stdout
 
 
+def test_cli_default_policy_reports_is_default_true():
+    """No --policy => built-in defaults; report says is_default_policy true with a non-null policy hash."""
+    res = run_cli("audit", GOOD_SCHEMA, "--format", "json")
+    assert res.returncode == 0
+    data = json.loads(res.stdout)
+    assert data["reproducibility_block"]["is_default_policy"] is True
+    assert data["reproducibility_block"]["policy_sha256"] is not None
+    assert len(data["reproducibility_block"]["policy_sha256"]) == 64
+    assert data["source_path"] is None
+
+
+def test_cli_explicit_policy_reports_is_default_false_and_path():
+    """--policy schemaguardian.yaml => is_default_policy false and source_path set to resolved path."""
+    res = run_cli("audit", GOOD_SCHEMA, "--policy", "schemaguardian.yaml", "--format", "json")
+    # schemaguardian.yaml overrides SG-004 to high, so good_schema fails the gate (exit 1),
+    # but the JSON report is still emitted on stdout with source_path set.
+    data = json.loads(res.stdout)
+    assert data["reproducibility_block"]["is_default_policy"] is False
+    assert data["reproducibility_block"]["policy_sha256"] is not None
+    assert len(data["reproducibility_block"]["policy_sha256"]) == 64
+    assert data["source_path"] is not None
+    assert "schemaguardian.yaml" in data["source_path"]
+
+
 def test_cli_exit_1_on_problematic_schema():
     """Verify schema with high/critical findings exits with 1 when fail_on is high."""
     res = run_cli("audit", PROBLEMATIC_SCHEMA)

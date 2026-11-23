@@ -187,7 +187,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         try:
             config = load_policy(args.policy)
-            policy_source = args.policy if args.policy else "built-in defaults"
+            if args.policy:
+                resolved_policy_path = os.path.abspath(args.policy)
+                short_hash = (config.policy_sha256 or "")[:12]
+                policy_source = f"{resolved_policy_path} (hash: {short_hash})"
+                json_source_path = resolved_policy_path
+            else:
+                policy_source = "built-in defaults"
+                json_source_path = None
         except PolicyValidationError as exc:
             sys.stderr.write(f"Policy Error: {str(exc)}\n")
             return 2
@@ -230,6 +237,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 is_default_policy=config.is_default_policy,
                 incomplete=is_incomplete,
                 failed_rule_ids=failed_rule_ids,
+                source_path=json_source_path,
+                policy_sha256=config.policy_sha256,
             )
             sys.stdout.write(report_json + "\n")
         else:

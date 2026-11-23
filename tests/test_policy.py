@@ -32,7 +32,8 @@ def test_missing_policy_returns_builtin_defaults():
     config = load_policy(None)
     assert config.is_default_policy is True
     assert config.fail_on == "high"
-    assert config.policy_sha256 is None
+    assert config.policy_sha256 is not None
+    assert len(config.policy_sha256) == 64
 
 
 def test_nonexistent_policy_file_raises_error():

@@ -12,6 +12,25 @@ VALID_VERSIONS: Set[str] = {"1.0"}
 VALID_DIALECTS: Set[str] = {"mysql"}
 VALID_FAIL_ON: Set[str] = {"critical", "high", "medium", "low", "never"}
 
+# Canonical built-in default policy (used when --policy is omitted).
+# Hashing this yields a stable, non-null policy_sha256 for the default policy.
+DEFAULT_POLICY_DICT: Dict[str, Any] = {
+    "version": "1.0",
+    "dialect": "mysql",
+    "fail_on": "high",
+    "policy": {
+        "rules": {},
+        "exemptions": {
+            "tables_without_pk": [],
+            "tables_without_timestamps": [],
+        },
+        "workload": {
+            "default_growth_rate": "high",
+            "projected_row_volumes": {},
+        },
+    },
+}
+
 VALID_RULE_IDS: Set[str] = {
     f"SG-{i:03d}" for i in range(1, 12)  # SG-001 through SG-011
 }
@@ -247,10 +266,11 @@ def load_policy(file_path: Optional[str] = None) -> AuditConfig:
     - If file_path is invalid YAML or schema: raises PolicyValidationError (never silent fallback).
     """
     if file_path is None:
+        policy_hash = compute_policy_sha256(DEFAULT_POLICY_DICT)
         return AuditConfig(
             fail_on="high",
             is_default_policy=True,
-            policy_sha256=None,
+            policy_sha256=policy_hash,
         )
 
     if not os.path.exists(file_path):

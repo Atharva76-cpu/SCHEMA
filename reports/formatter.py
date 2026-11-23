@@ -27,11 +27,15 @@ def generate_audit_report(
     is_default_policy: bool = False,
     incomplete: bool = False,
     failed_rule_ids: Optional[List[str]] = None,
+    source_path: Optional[str] = None,
+    policy_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Builds the standardized dictionary matching the SchemaGuardian JSON contract.
     Includes reproducibility block (hashes of input and policy, default policy indicator) and supports clock injection.
     When incomplete=True, the report includes "incomplete": true and "failed_rules" listing failed rule IDs.
+    `source_path` is the resolved policy file path (None for built-in defaults). `policy_sha256` is the
+    normalized policy digest; for the default policy it is the hash of DEFAULT_POLICY_DICT, never null.
     """
     sev_counts = Counter(f.severity.lower() for f in findings)
     cat_counts = Counter(f.category.lower() for f in findings)
@@ -56,7 +60,9 @@ def generate_audit_report(
         "ruleset_version": RULESET_VERSION,
         "dialect": schema.dialect,
         "input_sha256": compute_content_sha256(raw_sql),
-        "policy_sha256": compute_content_sha256(policy_content),
+        "policy_sha256": (
+            policy_sha256 if policy_sha256 is not None else compute_content_sha256(policy_content)
+        ),
         "is_default_policy": is_default_policy,
         "timestamp_utc": timestamp,
         "signing_status": "unsigned (cryptographic signing planned for future release)",
@@ -67,6 +73,7 @@ def generate_audit_report(
         "tool": "SchemaGuardian",
         "dialect": schema.dialect,
         "source_name": schema.source_name,
+        "source_path": source_path,
         "summary": summary,
         "reproducibility_block": reproducibility_block,
         "parse_warnings": schema.parse_warnings,
@@ -89,6 +96,8 @@ def format_json_report(
     is_default_policy: bool = False,
     incomplete: bool = False,
     failed_rule_ids: Optional[List[str]] = None,
+    source_path: Optional[str] = None,
+    policy_sha256: Optional[str] = None,
     indent: int = 2,
 ) -> str:
     """Serializes the audit report into a valid UTF-8 formatted JSON string."""
@@ -101,5 +110,7 @@ def format_json_report(
         is_default_policy=is_default_policy,
         incomplete=incomplete,
         failed_rule_ids=failed_rule_ids,
+        source_path=source_path,
+        policy_sha256=policy_sha256,
     )
     return json.dumps(report_dict, indent=indent, ensure_ascii=False)
