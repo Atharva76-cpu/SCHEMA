@@ -1,0 +1,9 @@
+[
+  {
+    "column": null,
+    "fingerprint": "3f34578c8dbe1042b96ccd031f4e3c2ef13c8bf177b6a91e5d9753178dc238d5",
+    "rule_id": "SG-001",
+    "severity": "medium",
+    "table": "orders"
+  }
+]

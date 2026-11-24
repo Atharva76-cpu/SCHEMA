@@ -1,0 +1,9 @@
+[
+  {
+    "rule_id": "SG-004",
+    "table": "users",
+    "column": "email",
+    "severity": "medium",
+    "fingerprint": "34d10078625639d5b126bdc6ff61a89213eba7eb35b133aee8c0c105fdeebeba"
+  }
+]

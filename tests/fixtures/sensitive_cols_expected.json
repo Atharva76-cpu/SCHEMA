@@ -1,0 +1,30 @@
+[
+  {
+    "rule_id": "SG-004",
+    "table": "customers",
+    "column": "credit_card",
+    "severity": "high",
+    "fingerprint": "f5953302bd8a5260b790490c03d3e6d76ff262f6774315f26e89e8fb28a43a36"
+  },
+  {
+    "rule_id": "SG-004",
+    "table": "employees",
+    "column": "password",
+    "severity": "high",
+    "fingerprint": "34b6071403a054a459d22dfb1563a41b18067cde1cabbe26985b8d42e9a7077d"
+  },
+  {
+    "rule_id": "SG-004",
+    "table": "employees",
+    "column": "ssn",
+    "severity": "high",
+    "fingerprint": "34b8d9410a896f3a64322124fd5f461719db4e8a4482ca8bb867a84c61ced771"
+  },
+  {
+    "rule_id": "SG-004",
+    "table": "customers",
+    "column": "email",
+    "severity": "medium",
+    "fingerprint": "c3f831e9edbf179206644dae0ae37cc4ff591207fd22b97ee8f7030da232fa30"
+  }
+]
