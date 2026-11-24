@@ -22,9 +22,9 @@ def run_cli(*args: str, cwd: str | None = None) -> subprocess.CompletedProcess:
     )
 
 
-def test_baseline_basic_write() -> None:
+def test_baseline_basic_write(tmp_path: Path) -> None:
     """Verify baseline command writes a valid JSON file with expected keys."""
-    out = REPO_ROOT / "baseline_test_output.json"
+    out = tmp_path / "baseline_test_output.json"
     # Remove if exists from a prior run
     if out.exists():
         out.unlink()
@@ -45,9 +45,9 @@ def test_baseline_basic_write() -> None:
     assert data["fingerprints"] == sorted(data["fingerprints"])
 
 
-def test_baseline_fingerprints_match_audit_json() -> None:
+def test_baseline_fingerprints_match_audit_json(tmp_path: Path) -> None:
     """Verify baseline fingerprints match audit --format json fingerprints (sorted)."""
-    baseline_path = REPO_ROOT / "baseline_fp_match.json"
+    baseline_path = tmp_path / "baseline_fp_match.json"
 
     # Run audit with json format to get reference fingerprints
     audit_res = run_cli("audit", GOOD_SCHEMA, "--format", "json")
@@ -82,9 +82,9 @@ def _make_incomplete_policy(tmp_path: Path) -> Path:
     return policy_file
 
 
-def test_baseline_incomplete_gives_exit2_no_file(tmp_path) -> None:
+def test_baseline_incomplete_gives_exit2_no_file(tmp_path: Path) -> None:
     """Verify incomplete audit exits 2 and writes no baseline file."""
-    baseline_path = REPO_ROOT / "baseline_incomplete.json"
+    baseline_path = tmp_path / "baseline_incomplete.json"
 
     # Remove if exists
     if baseline_path.exists():
@@ -102,9 +102,9 @@ def test_baseline_incomplete_gives_exit2_no_file(tmp_path) -> None:
     assert "audit incomplete" in res.stderr
 
 
-def test_baseline_missing_input_file_exit2() -> None:
+def test_baseline_missing_input_file_exit2(tmp_path: Path) -> None:
     """Verify missing schema file gives exit 2."""
-    baseline_path = REPO_ROOT / "baseline_missing_nonexistent.json"
+    baseline_path = tmp_path / "baseline_missing_nonexistent.json"
 
     res = run_cli("baseline", "non_existent_schema.sql", "--output", str(baseline_path))
     assert res.returncode == 2, f"Expected exit 2 for missing input file, got {res.returncode}"
