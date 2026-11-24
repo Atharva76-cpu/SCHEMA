@@ -8,3 +8,4 @@ __pycache__/
 reports/
 tmp_*.yaml
 baseline.json
+baseline_*.json
