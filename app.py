@@ -32,12 +32,12 @@ DEFAULT_POLICY_FILE = REPO_ROOT / "schemaguardian.yaml"
 GOOD_SAMPLE_FILE = REPO_ROOT / "samples" / "good_schema.sql"
 PROBLEMATIC_SAMPLE_FILE = REPO_ROOT / "samples" / "problematic_schema.sql"
 
-SEVERITY_BADGE = {
-    "critical": "🔴 CRITICAL",
-    "high": "🟠 HIGH",
-    "medium": "🟡 MEDIUM",
-    "low": "🔵 LOW",
-    "informational": "⚪ INFO",
+SEVERITY_LABEL = {
+    "critical": "CRITICAL",
+    "high": "HIGH",
+    "medium": "MEDIUM",
+    "low": "LOW",
+    "informational": "INFO",
 }
 
 
@@ -360,10 +360,10 @@ def _render_results(result: Dict[str, Any]) -> None:
         st.caption(f"Showing {len(filtered)} of {len(findings)} finding(s)")
 
         for idx, finding in enumerate(filtered):
-            badge = SEVERITY_BADGE.get(finding.severity.lower(), finding.severity.upper())
-            baselined_suffix = " — `[BASELINED]`" if finding.baselined else ""
+            sev_label = SEVERITY_LABEL.get(finding.severity.lower(), finding.severity.upper())
+            baselined_suffix = " (Baselined)" if finding.baselined else ""
             header = (
-                f"{badge} | **{finding.rule_id}**: {finding.title} — "
+                f"[{sev_label}] {finding.rule_id} — {finding.title} | "
                 f"{_format_object_ref(finding)}{baselined_suffix}"
             )
             with st.expander(header, expanded=(idx == 0 and not finding.baselined)):
@@ -384,8 +384,7 @@ def _render_results(result: Dict[str, Any]) -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="SchemaGuardian — Database Schema Release Gate",
-        page_icon="🛡️",
+        page_title="SchemaGuardian — Schema Release Gate",
         layout="wide",
     )
 
@@ -393,15 +392,12 @@ def main() -> None:
         st.session_state["sql_input"] = _load_sample_sql(PROBLEMATIC_SAMPLE_FILE)
         st.session_state["sql_source_name"] = "problematic_schema.sql"
 
-    st.title("🛡️ SchemaGuardian — Database Schema Release Gate")
-    st.caption(
-        "Static, deterministic MySQL DDL analysis with policy-as-code gating, "
-        "baseline ratcheting, and explainable findings."
-    )
+    st.title("SchemaGuardian")
+    st.caption("MySQL DDL static analyzer, policy gate, and baseline ratchet.")
 
     config, policy_content, source_path, baselined_fps, config_error = _render_sidebar()
 
-    input_tab, upload_tab = st.tabs(["Paste SQL DDL", "Upload .sql File"])
+    input_tab, upload_tab = st.tabs(["Paste SQL", "Upload .sql File"])
     sql_to_audit = st.session_state.get("sql_input", "")
     source_name = st.session_state.get("sql_source_name", "schema.sql")
 
