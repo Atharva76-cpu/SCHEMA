@@ -18,4 +18,4 @@ dependencies = [
 schemaguardian = "schemaguardian.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["schemaguardian*", "auditor*", "models*", "parser*", "reports*", "rules*"]
+include = ["schemaguardian*", "auditor*", "models*", "parser*", "reports*", "rules*", "ui*"]
