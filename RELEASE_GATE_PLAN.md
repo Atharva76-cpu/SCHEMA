@@ -9,8 +9,8 @@
 
 ### 1.1 The Problem with Existing Schema Tooling
 Database migrations and schema definitions are among the highest-risk changes deployed in software engineering. When schemas are altered, existing tools generally fall into two extremes:
-1. **Migration managers & declarative state diffing engines** (*Atlas, Bytebase, Skeema*): Focus on calculating state transitions and generating DDL, but focus primarily on migration mechanics rather than qualitative schema health, indexing safety, or relational design heuristics.
-2. **SQL style/syntax linters** (*SQLFluff, Squawk*): Focus on formatting, syntax tokens, or isolated query rules, but lack a holistic relational graph model (e.g., cross-table foreign-key referential integrity, composite index leftmost-prefix coverage, or transaction-boundary risks).
+1. **Migration managers & declarative state diffing engines** (*Atlas, Bytebase, Skeema*): [UNVERIFIED] Focus on calculating state transitions and generating DDL, but focus primarily on migration mechanics rather than qualitative schema health, indexing safety, or relational design heuristics.
+2. **SQL style/syntax linters** (*SQLFluff, Squawk*): [UNVERIFIED] Focus on formatting, syntax tokens, or isolated query rules, but lack a holistic relational graph model (e.g., cross-table foreign-key referential integrity, composite index leftmost-prefix coverage, or transaction-boundary risks).
 
 ### 1.2 The SchemaGuardian Defensible Angle
 SchemaGuardian is repositioned as a **verifiable, explainable schema release gate for Pull Requests**:
@@ -66,7 +66,7 @@ To prevent divergence between local development and CI pipelines, all consumers 
 
 ## 3. Core Architectural Modules
 
-### Module A: Policy as Code (`schemaguardian.yaml`)
+### Module A: Policy as Code (`schemaguardian.yaml`) [Implemented]
 Replaces ad-hoc runtime arguments with version-controlled policy files:
 
 ```yaml
@@ -86,12 +86,12 @@ policy:
     SG-003: { severity: medium, enabled: true }   # Unindexed FK (DDL level)
     SG-004: { severity: high, enabled: true }     # Sensitive Fields (OWASP)
     SG-005: { severity: low, enabled: false }     # Broad Text Types
-    SG-006: { severity: informational, enabled: true }
-    SG-007: { severity: medium, enabled: true }   # PK Capacity
+    SG-006: { severity: informational, enabled: false }
+    SG-007: { severity: medium, enabled: false }   # PK Capacity
     SG-008: { severity: informational, enabled: false } # Normalization Heuristics
-    SG-009: { severity: critical, enabled: true } # FK Column Type/Collation Mismatch
-    SG-010: { severity: medium, enabled: true }   # Redundant/Duplicate Indexes
-    SG-011: { severity: high, enabled: true }     # Float/Double on Monetary Fields
+    SG-009: { severity: critical, enabled: false } # FK Column Type/Collation Mismatch
+    SG-010: { severity: medium, enabled: false }   # Redundant/Duplicate Indexes
+    SG-011: { severity: high, enabled: false }     # Float/Double on Monetary Fields
 
   # Table exemptions
   exemptions:
@@ -108,7 +108,7 @@ policy:
 
 ---
 
-### Module B: Diff-Aware Mode & Breaking Change Detection
+### Module B: Diff-Aware Mode & Breaking Change Detection [Cut]
 A snapshot linter tells a team that a legacy schema is flawed; a **diff gate** tells them whether a specific pull request introduces regressions or breaking alterations:
 
 #### 1. Input Specification
@@ -128,24 +128,25 @@ A snapshot linter tells a team that a legacy schema is flawed; a **diff gate** t
 
 ---
 
-### Module C: Stable Finding Fingerprints & Baseline Ratchet Mode
+### Module C: Stable Finding Fingerprints & Baseline Ratchet Mode [Implemented]
 
 #### The Ratchet Pattern
 Legacy codebases cannot adopt linters that immediately emit 500 fatal errors. SchemaGuardian implements a **ratchet baseline**:
-1. Run `schemaguardian baseline --output .schemaguardian.baseline.json` on the legacy schema.
+1. Run `schemaguardian baseline <file.sql> --output baseline.json` on the legacy schema.
 2. The baseline file stores stable fingerprints of existing technical debt.
-3. Subsequent CI runs only trigger failure if **new** findings appear ($Fingerprint_{Head} \notin Baseline$).
+3. Subsequent CI runs only trigger failure if **new** findings appear ($Fingerprint_{Head} \notin Baseline$), via `audit <file.sql> --baseline baseline.json`.
 
 #### Fingerprint Hashing Specification
 To survive non-semantic SQL reformatting, comment changes, and wording revisions:
-$$\text{Fingerprint} = \text{SHA256}(\text{rule\_id} + \text{normalized}(\text{table}) + \text{normalized}(\text{column}) + \text{normalized}(\text{evidence}))$$
+$$\text{Fingerprint} = \text{SHA-256}(\text{canonical\_JSON}(\text{rule\_id}, \text{table}, \text{column}, \text{evidence}))$$
 
-- **Included**: `rule_id.upper()`, `table.lower()`, `column.lower()`, sorted structural evidence keys/values.
+- **Input**: canonical JSON serialization of `rule_id`, `table`, `column`, and `evidence`.
+- **Normalization**: `rule_id` uppercased, `table` lowercased, `column` lowercased, evidence keys and values deterministically ordered.
 - **Excluded**: Line numbers, human-readable rationale/recommendations, rule version, or timestamps.
 
 ---
 
-### Module D: Suppression Workflow with Accountability
+### Module D: Suppression Workflow with Accountability [Cut]
 When a team intentionally chooses an architectural trade-off, they suppress it declaratively with non-negotiable metadata:
 
 ```yaml
@@ -164,7 +165,7 @@ suppressions:
 
 ---
 
-### Module E: Reproducibility Block
+### Module E: Reproducibility Block [Implemented]
 Every report (JSON and SARIF) includes an explicit reproducibility block:
 ```json
 {
@@ -182,30 +183,30 @@ Every report (JSON and SARIF) includes an explicit reproducibility block:
 
 ---
 
-### Module F: CI Gating & SARIF 2.1.0 Export
+### Module F: CI Gating & SARIF 2.1.0 Export [Planned/Cut]
 * **CLI Exit Codes**:
   - `0`: Clean schema or all unsuppressed findings strictly below `fail_on` threshold.
-  - `1`: One or more unsuppressed findings equal or exceed `fail_on` (blocks CI).
-  - `2`: Syntax parsing error, missing files, or invalid configuration.
+  - `1`: One or more unsuppressed findings equal or exceed `fail_on` threshold (gate fail closed).
+  - `2`: Audit incomplete (one or more rules failed closed), syntax parsing error, missing files, or invalid configuration.
 * **SARIF Integration**: Generates standard `SARIF 2.1.0` files consumed natively by GitHub Code Scanning, highlighting offending columns directly in the pull request diff view.
 
 ---
 
 ## 4. Curated Rule Catalog (Target 11 Rules)
 
-| Rule ID | Name | Category | Default Severity | Production Verification & Edge-Case Logic |
-| :--- | :--- | :--- | :--- | :--- |
-| **SG-001** | Missing Primary Key | Structural | High | Table has no declared PK or unique non-null candidate key. |
-| **SG-002** | Unresolved Foreign Key Reference | Integrity | Critical | Referenced table or column missing from schema; column count mismatch. |
-| **SG-003** | Unindexed Foreign Key | Performance | Medium | Foreign key columns lack covering index prefix. Explicitly notes MySQL InnoDB auto-index runtime behavior. |
-| **SG-004** | Sensitive Column Scanner | Privacy | High | Token-aware matching for passwords/tokens, SSNs, credit cards, PII. Filters false positives (e.g., `email_template`). |
-| **SG-005** | Broad Text on Controlled Domain | Design | Low | Unconstrained `TEXT`/wide `VARCHAR` on status/role columns (recommends ENUM/CHECK). |
-| **SG-006** | Missing Audit Timestamps | Design | Info | Table missing `created_at` or `updated_at` conventions. |
-| **SG-007** | Primary Key Capacity Advisory | Scalability | Medium | Auto-increment integer type compared to projected row volume (detects INT overflow). |
-| **SG-008** | Normalization Smells | Modeling | Info | Repeating numbered groups (`phone_1`, `phone_2`) and embedded entity state. |
-| **SG-009** | FK Column Type/Collation Mismatch | Integrity | Critical | Enforces MySQL rules: integers must match size & signedness; strings must match table/column charset & collation. |
-| **SG-010** | Redundant / Duplicate Index | Performance | Medium | Plain non-unique B-tree index is a leftmost prefix of another index. Excludes UNIQUE, PK/FK, and FULLTEXT. |
-| **SG-011** | Float/Double on Monetary Columns | Design | High | Configurable name tokens (`price`, `amount`, `salary`, `balance`) declared as `FLOAT`/`DOUBLE`. |
+| Rule ID | Name | Category | Default Severity | Status | Production Verification & Edge-Case Logic |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **SG-001** | Missing Primary Key | Structural | High | Implemented | Table has no declared PK or unique non-null candidate key. |
+| **SG-002** | Unresolved Foreign Key Reference | Integrity | Critical | Implemented | Referenced table or column missing from schema; column count mismatch. |
+| **SG-003** | Unindexed Foreign Key | Performance | Medium | Implemented | Foreign key columns lack covering index prefix. Explicitly notes MySQL InnoDB auto-index runtime behavior. |
+| **SG-004** | Sensitive Column Scanner | Privacy | High | Implemented | Token-aware matching for passwords/tokens, SSNs, credit cards, PII. Filters false positives (e.g., `email_template`). |
+| **SG-005** | Broad Text on Controlled Domain | Design | Low | Cut | Unconstrained `TEXT`/wide `VARCHAR` on status/role columns (recommends ENUM/CHECK). |
+| **SG-006** | Missing Audit Timestamps | Design | Info | Cut | Table missing `created_at` or `updated_at` conventions. |
+| **SG-007** | Primary Key Capacity Advisory | Scalability | Medium | Cut | Auto-increment integer type compared to projected row volume (detects INT overflow). |
+| **SG-008** | Normalization Smells | Modeling | Info | Cut | Repeating numbered groups (`phone_1`, `phone_2`) and embedded entity state. |
+| **SG-009** | FK Column Type/Collation Mismatch | Integrity | Critical | Cut | Enforces MySQL rules: integers must match size & signedness; strings must match table/column charset & collation. |
+| **SG-010** | Redundant / Duplicate Index | Performance | Medium | Cut | Plain non-unique B-tree index is a leftmost prefix of another index. Excludes UNIQUE, PK/FK, and FULLTEXT. |
+| **SG-011** | Float/Double on Monetary Columns | Design | High | Cut | Configurable name tokens (`price`, `amount`, `salary`, `balance`) declared as `FLOAT`/`DOUBLE`. |
 
 ---
 
