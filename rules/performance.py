@@ -47,7 +47,7 @@ def check_foreign_key_indexes(schema: Schema, config: AuditConfig) -> List[Findi
                         ),
                         recommendation=(
                             f"Add an explicit index on table '{table_name}' with leading column(s) ({', '.join(fk.source_columns)}), "
-                            "e.g.: CREATE INDEX idx_{table_name.lower()}_{'_'.join(c.lower() for c in fk.source_columns)} "
+                            f"e.g.: CREATE INDEX idx_{table_name.lower()}_{'_'.join(c.lower() for c in fk.source_columns)} "
                             f"ON {table_name} ({', '.join(fk.source_columns)});"
                         ),
                         confidence="heuristic",

@@ -32,7 +32,3 @@ jobs:
       - name: Run audit on configured schema path (if set)
         if: env.SCHEMA_PATH != ''
         run: python -m schemaguardian audit "${{ env.SCHEMA_PATH }}" --policy schemaguardian.yaml
-
-      - name: Fail job on exit code 1 or 2
-        if: steps.audit_conclusion.outcome == 'failure'
-        run: exit 1

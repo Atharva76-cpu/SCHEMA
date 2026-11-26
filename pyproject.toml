@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "schemaguardian"
+version = "1.0.0"
+description = "SchemaGuardian — Explainable Database Schema Release Gate"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "sqlglot>=25.0.0",
+    "streamlit>=1.35.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.scripts]
+schemaguardian = "schemaguardian.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["schemaguardian*", "auditor*", "models*", "parser*", "reports*", "rules*"]

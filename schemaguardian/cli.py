@@ -134,7 +134,8 @@ def render_text_report(
                 obj_desc = "(schema)"
 
             sev_badge = f"[{f.severity.upper()}]".ljust(16)
-            lines.append(f"{sev_badge} {f.rule_id}: {f.title} -> {obj_desc}")
+            baselined_tag = " [BASELINED]" if f.baselined else ""
+            lines.append(f"{sev_badge} {f.rule_id}: {f.title} -> {obj_desc}{baselined_tag}")
             lines.append(f"                 Fingerprint   : {f.fingerprint}")
             lines.append(f"                 Rationale     : {f.rationale}")
             lines.append(f"                 Recommendation: {f.recommendation}")
@@ -143,14 +144,18 @@ def render_text_report(
             lines.append("")
 
     lines.append("--------------------------------------------------------------------------------")
-    # Severity breakdown
+    # Severity breakdown (only non-baselined findings)
+    active_findings = [f for f in findings if not f.baselined]
+    baselined_count = len(findings) - len(active_findings)
     sev_counts = {s: 0 for s in SEVERITIES}
-    for f in findings:
+    for f in active_findings:
         sev = f.severity.lower()
         if sev in sev_counts:
             sev_counts[sev] += 1
 
     counts_str = " | ".join(f"{s}: {sev_counts[s]}" for s in SEVERITIES)
+    if baselined_count:
+        counts_str += f" (baselined: {baselined_count})"
     lines.append(f"Severity Breakdown: {counts_str}")
 
     if gate_failed:
@@ -287,23 +292,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 # Build reproducibility block using the now_utc already validated earlier
                 from reports.formatter import compute_content_sha256, ENGINE_VERSION, RULESET_VERSION
 
-                policy_sha256_val = None
-                if args.policy:
-                    if raw_policy_content is not None:
-                        policy_sha256_val = compute_content_sha256(raw_policy_content)
-                    elif config.policy_sha256 is not None:
-                        policy_sha256_val = config.policy_sha256
-                else:
-                    policy_sha256_val = config.policy_sha256
+                policy_sha256_val = (
+                    config.policy_sha256
+                    if config.policy_sha256 is not None
+                    else compute_content_sha256(raw_policy_content)
+                )
 
                 reproducibility_block = {
                     "engine_version": ENGINE_VERSION,
                     "ruleset_version": RULESET_VERSION,
                     "dialect": schema.dialect,
                     "input_sha256": compute_content_sha256(sql_text),
-                    "policy_sha256": policy_sha256_val if policy_sha256_val is not None else compute_content_sha256(raw_policy_content),
+                    "policy_sha256": policy_sha256_val,
                     "is_default_policy": config.is_default_policy,
-                    "timestamp_utc": now_utc,
+                    "timestamp_utc": now_utc or datetime.now(timezone.utc).isoformat(),
                     "signing_status": "unsigned (cryptographic signing planned for future release)",
                 }
 

@@ -37,12 +37,13 @@ def generate_audit_report(
     `source_path` is the resolved policy file path (None for built-in defaults). `policy_sha256` is the
     normalized policy digest; for the default policy it is the hash of DEFAULT_POLICY_DICT, never null.
     """
-    sev_counts = Counter(f.severity.lower() for f in findings)
-    cat_counts = Counter(f.category.lower() for f in findings)
+    active_findings = [f for f in findings if not f.baselined]
+    sev_counts = Counter(f.severity.lower() for f in active_findings)
+    cat_counts = Counter(f.category.lower() for f in active_findings)
 
     summary = {
         "tables_scanned": len(schema.tables),
-        "findings_total": len(findings),
+        "findings_total": len(active_findings),
         "by_severity": {
             "critical": sev_counts.get("critical", 0),
             "high": sev_counts.get("high", 0),
